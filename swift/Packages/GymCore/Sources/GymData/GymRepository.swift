@@ -39,6 +39,9 @@ public final class GymRepository: Sendable {
   public let client: SupabaseClient
   let cache: OfflineCache
   private let saves = SaveQueue()
+  /// The device copy. Empty until the app attaches one after sign-in; while it is empty,
+  /// reads and writes keep the direct path.
+  public let ledgerQueue = LedgerQueue()
 
   static let imageBucket = "gym-exercise-images"
   static let legacyFiles = ["exercises", "routines", "weekly_plan", "workouts"]
@@ -576,7 +579,7 @@ private struct SleepWrite: Encodable {
   }
 }
 
-private struct PlanDayRow: Decodable {
+struct PlanDayRow: Decodable {
   var weekday: Int
   var routineId: String
 }
@@ -609,7 +612,7 @@ private func contentType(_ ext: String) -> String {
   }
 }
 
-private func routinesFromRows(_ data: Data) throws -> [Routine] {
+func routinesFromRows(_ data: Data) throws -> [Routine] {
   let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
   return try rows.map { row in
     var copy = row
@@ -621,7 +624,7 @@ private func routinesFromRows(_ data: Data) throws -> [Routine] {
   }
 }
 
-private func workoutsFromRows(_ data: Data) throws -> [Workout] {
+func workoutsFromRows(_ data: Data) throws -> [Workout] {
   let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
   return try rows.map { row in
     var copy = row
@@ -649,13 +652,13 @@ private func workoutsFromRows(_ data: Data) throws -> [Workout] {
   }
 }
 
-private func jsonInt(_ value: Any?) -> Int {
+func jsonInt(_ value: Any?) -> Int {
   if let number = value as? NSNumber { return number.intValue }
   if let string = value as? String, let int = Int(string) { return int }
   return 0
 }
 
-private func decodeObject<T: Decodable>(_ type: T.Type, _ object: Any) throws -> T {
+func decodeObject<T: Decodable>(_ type: T.Type, _ object: Any) throws -> T {
   let data = try JSONSerialization.data(withJSONObject: object)
   return try GymJSON.decode(type, from: data)
 }
