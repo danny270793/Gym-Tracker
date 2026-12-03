@@ -55,8 +55,11 @@ struct NutritionView: View {
         Button(L("nutritionGoals"), systemImage: "target") { showProfile = true }
       }
     }
-    .task { await store.load(model: model) }
-    .refreshable { await store.load(model: model) }
+    .task(id: model.dataVersion) { await store.load(model: model) }
+    .refreshable {
+      await model.refresh()
+      await store.load(model: model)
+    }
     .sheet(item: $editing) { entry in
       NavigationStack { FoodEntryEditor(entry: entry, isNew: !store.entries.contains { $0.id == entry.id }) }
     }
