@@ -2,8 +2,8 @@ import Foundation
 import GymCore
 import GymData
 
-/// The sleep log, stored in Supabase (`gym_sleep_entries`) with an offline read copy.
-/// Writes need a connection.
+/// The sleep log, stored in Supabase (`gym_sleep_entries`) with a copy on the device:
+/// reads and writes work offline and are sent later.
 @MainActor @Observable
 final class SleepStore {
   private(set) var entries: [SleepEntry] = []
@@ -31,6 +31,7 @@ final class SleepStore {
     do {
       try await repo.saveSleepEntry(entry)
       if let index = entries.firstIndex(where: { $0.id == entry.id }) { entries[index] = entry } else { entries.append(entry) }
+      await model.didWrite()
       return true
     } catch {
       GymLog.error("save sleep entry", error)
@@ -45,6 +46,7 @@ final class SleepStore {
     do {
       try await repo.deleteSleepEntry(id: entry.id)
       entries.removeAll { $0.id == entry.id }
+      await model.didWrite()
       return true
     } catch {
       GymLog.error("delete sleep entry", error)
