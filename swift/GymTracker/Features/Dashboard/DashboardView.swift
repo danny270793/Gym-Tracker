@@ -34,7 +34,7 @@ struct DashboardView: View {
     }
     .navigationTitle(L("navDashboard"))
     .toolbar { SettingsToolbar() }
-    .refreshable { await model.reload() }
+    .refreshable { await model.refresh() }
   }
 
   private var stats: DashboardStats {
