@@ -105,6 +105,23 @@ private actor FakeRemote: LedgerRemote {
     #expect(await sync.current.outbox.isEmpty)
   }
 
+  @Test func aClosedCopyWritesNothingMoreToDisk() async throws {
+    let dir = root()
+    let store = LedgerStore(root: dir)
+    let remote = FakeRemote()
+    let sync = LedgerSync(userId: "u", store: store, remote: remote)
+    await sync.open()
+    let (a, e) = action("x")
+    try await sync.enqueue(a, rows: LedgerRows(exercises: [e]))
+    // Sign-out: the files are erased and a send that was still running must not bring them back.
+    await sync.close()
+    try await store.erase(userId: "u")
+    _ = await sync.sync()
+    #expect(await remote.sent.isEmpty)
+    #expect(await store.load(userId: "u").outbox.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("u/ledger.json").path))
+  }
+
   @Test func actionsGoOutOldestFirst() async throws {
     let remote = FakeRemote()
     let sync = LedgerSync(userId: "u", store: LedgerStore(root: root()), remote: remote)
