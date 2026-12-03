@@ -6,19 +6,19 @@ struct MainTabView: View {
   var body: some View {
     TabView {
       Tab(L("navDashboard"), systemImage: "chart.bar.xaxis") {
-        NavigationStack { DashboardView() }
+        NavigationStack { DashboardView().safeAreaInset(edge: .top, spacing: 0) { SyncBanner() } }
       }
       Tab(L("navWorkouts"), systemImage: "figure.strengthtraining.traditional") {
-        NavigationStack { WorkoutsView() }
+        NavigationStack { WorkoutsView().safeAreaInset(edge: .top, spacing: 0) { SyncBanner() } }
       }
       Tab(L("navPlan"), systemImage: "calendar") {
-        NavigationStack { PlanView() }
+        NavigationStack { PlanView().safeAreaInset(edge: .top, spacing: 0) { SyncBanner() } }
       }
       Tab(L("navExercises"), systemImage: "dumbbell") {
-        NavigationStack { ExercisesView() }
+        NavigationStack { ExercisesView().safeAreaInset(edge: .top, spacing: 0) { SyncBanner() } }
       }
       Tab(L("navHealth"), systemImage: "heart.text.square") {
-        NavigationStack { HealthView() }
+        NavigationStack { HealthView().safeAreaInset(edge: .top, spacing: 0) { SyncBanner() } }
       }
     }
     .tabBarMinimizeBehavior(.onScrollDown)
