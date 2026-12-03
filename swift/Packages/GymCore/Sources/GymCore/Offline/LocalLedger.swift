@@ -109,19 +109,18 @@ public struct LocalLedger: Codable, Sendable, Equatable {
 
   /// What to call the row of [item] on the sync screen: the row as the device has it now,
   /// otherwise the name captured when the change was made (a deleted row is gone from the copy).
-  public func displayName(for item: LedgerItem) -> String {
+  /// Nil for rows without a name (sleep, the nutrition profile): the screen names the kind instead.
+  public func displayName(for item: LedgerItem) -> String? {
     let current: String?
     switch item.entity {
     case .exercise: current = exercises[item.id]?.name
     case .routine: current = routines[item.id]?.title
     case .workout: current = workouts[item.id]?.title
     case .food: current = foods[item.id]?.details
-    case .sleep: current = sleeps[item.id].map { $0.isNap ? "Nap" : "Sleep" }
+    case .sleep, .profile: current = nil
     case .planDay: current = Int(item.id).flatMap { plan.routineId(for: $0) }.flatMap { routines[$0]?.title }
-    case .profile: current = nil
     }
-    let name = [current, item.name].compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-    return name ?? item.entity.rawValue
+    return [current, item.name].compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
   }
 
   // MARK: Writing (applied here first, sent later)
