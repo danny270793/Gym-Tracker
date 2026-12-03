@@ -41,6 +41,7 @@ public actor LedgerSync {
   private var ledger: LocalLedger
   private var running = false
   /// A change was queued while a run was in progress: the run goes once more before it ends.
+  private var closed = false
   private var rerun = false
   /// ...and that one wanted a download too.
   private var rerunPull = false
@@ -55,6 +56,14 @@ public actor LedgerSync {
   /// Loads what is on disk. Call once at start-up, before any read or sync.
   public func open() async {
     ledger = await store.load(userId: userId)
+  }
+
+  /// Sign-out: nothing is written to disk or sent from now on, so a send still running cannot
+  /// bring back the files the sign-out erases.
+  public func close() { closed = true }
+
+  private func persist() async throws {
+    if !closed { try await store.save(ledger) }
   }
 
   /// What the screens show.
@@ -107,11 +116,12 @@ public actor LedgerSync {
   }
 
   private func run(pull: Bool) async -> SyncResult {
+    if closed { return .synced }
     if pull {
       do {
         let server = try await remote.pullLedger()
         ledger.merge(server)
-        try await store.save(ledger)
+        try await persist()
       } catch {
         return Self.result(for: error)
       }
@@ -120,6 +130,7 @@ public actor LedgerSync {
     // Read each action from the queue right before sending it: an earlier action that was
     // just applied may have re-based this one on the server's stamp.
     for id in ledger.readyActions.map(\.id) {
+      if closed { return .synced }
       guard let action = ledger.outbox.first(where: { $0.id == id }), action.status == .pending else { continue }
       do {
         switch try await remote.apply(action) {
@@ -129,10 +140,10 @@ public actor LedgerSync {
           ledger.markApplied(action.id)
         case .conflict(let ids):
           ledger.markConflict(action.id, ids: ids)
-          try await store.save(ledger)
+          try await persist()
           return .needsAttention(conflicts: ledger.conflictCount)
         }
-        try await store.save(ledger)
+        try await persist()
       } catch {
         return Self.result(for: error)
       }
