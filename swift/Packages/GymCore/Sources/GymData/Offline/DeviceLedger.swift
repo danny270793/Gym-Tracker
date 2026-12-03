@@ -73,6 +73,7 @@ public actor DeviceLedger {
   /// Sign-out: detaches the copy and erases this user's files, unsent changes included.
   public func stop() async {
     let uid = userId
+    await sync?.close()
     await detach()
     if let uid { try? await LedgerStore.shared.erase(userId: uid) }
   }
