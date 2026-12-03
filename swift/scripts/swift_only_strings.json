@@ -22,5 +22,97 @@
   "setsCount": {
     "en": "%1$@ sets",
     "es": "%1$@ series"
+  },
+  "ledgerAllSent": {
+    "en": "Everything is sent.",
+    "es": "Todo está enviado."
+  },
+  "ledgerBannerConflict": {
+    "en": "%1$@ to decide",
+    "es": "%1$@ por decidir"
+  },
+  "ledgerBannerOffline": {
+    "en": "Offline · %1$@ saved here",
+    "es": "Sin conexión · %1$@ guardados aquí"
+  },
+  "ledgerBannerPending": {
+    "en": "%1$@ to send",
+    "es": "%1$@ por enviar"
+  },
+  "ledgerConflictExplain": {
+    "en": "A row you changed was deleted on another device. Keep mine brings it back; Use the other version keeps it deleted.",
+    "es": "Una fila que cambiaste se borró en otro dispositivo. Mantener la mía la restaura; Usar la otra versión la deja borrada."
+  },
+  "ledgerConflictSection": {
+    "en": "Needs your decision",
+    "es": "Necesita tu decisión"
+  },
+  "ledgerDeleteLine": {
+    "en": "Delete: %1$@",
+    "es": "Borrar: %1$@"
+  },
+  "ledgerKeepMine": {
+    "en": "Keep mine",
+    "es": "Mantener la mía"
+  },
+  "ledgerKindExercise": {
+    "en": "Exercise",
+    "es": "Ejercicio"
+  },
+  "ledgerKindFood": {
+    "en": "Meal",
+    "es": "Comida"
+  },
+  "ledgerKindPlan": {
+    "en": "Weekly plan",
+    "es": "Plan semanal"
+  },
+  "ledgerKindProfile": {
+    "en": "Nutrition profile",
+    "es": "Perfil de nutrición"
+  },
+  "ledgerKindRoutine": {
+    "en": "Routine",
+    "es": "Rutina"
+  },
+  "ledgerKindSleep": {
+    "en": "Sleep",
+    "es": "Sueño"
+  },
+  "ledgerKindWorkout": {
+    "en": "Workout",
+    "es": "Entrenamiento"
+  },
+  "ledgerMineLabel": {
+    "en": "Mine",
+    "es": "Mía"
+  },
+  "ledgerSendNow": {
+    "en": "Send now",
+    "es": "Enviar ahora"
+  },
+  "ledgerServerGone": {
+    "en": "Deleted on another device",
+    "es": "Borrado en otro dispositivo"
+  },
+  "ledgerServerLabel": {
+    "en": "On the server",
+    "es": "En el servidor"
+  },
+  "ledgerSyncTitle": {
+    "en": "Sync",
+    "es": "Sincronización"
+  },
+  "ledgerUnsentOnSignOut": {
+    "en": "Unsent changes: %1$@. They will be lost.",
+    "es": "Cambios sin enviar: %1$@. Se perderán."
+  },
+  "ledgerUseServer": {
+    "en": "Use the other version",
+    "es": "Usar la otra versión"
+  },
+  "ledgerWaitingSection": {
+    "en": "Waiting to send",
+    "es": "Por enviar"
   }
 }
