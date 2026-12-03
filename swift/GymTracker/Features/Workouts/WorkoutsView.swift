@@ -28,7 +28,7 @@ struct WorkoutsView: View {
       }
     }
     .sheet(isPresented: $showStart) { StartWorkoutSheet() }
-    .refreshable { await model.reload() }
+    .refreshable { await model.refresh() }
   }
 
   private var list: some View {
