@@ -74,19 +74,25 @@ public actor LedgerSync {
     try await store.save(ledger)
   }
 
-  /// Pulls the server copy, then sends the queue oldest first. A second call
-  /// while one is running returns `.synced` at once instead of running twice.
-  public func sync() async -> SyncResult {
+  /// Pulls the server copy (unless [pull] is false), then sends the queue oldest first. A second
+  /// call while one is running returns `.synced` at once instead of running twice.
+  ///
+  /// After a local change the app sends with `pull: false`: it only has something to send, and
+  /// downloading every row again for each tap would be wasteful. The copy still reaches the server
+  /// copy at the next full sync (start, reconnect, pull to refresh).
+  public func sync(pull: Bool = true) async -> SyncResult {
     if running { return .synced }
     running = true
     defer { running = false }
 
-    do {
-      let server = try await remote.pullLedger()
-      ledger.merge(server)
-      try await store.save(ledger)
-    } catch {
-      return Self.result(for: error)
+    if pull {
+      do {
+        let server = try await remote.pullLedger()
+        ledger.merge(server)
+        try await store.save(ledger)
+      } catch {
+        return Self.result(for: error)
+      }
     }
 
     // Read each action from the queue right before sending it: an earlier action that was
