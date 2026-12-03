@@ -30,6 +30,10 @@ private actor FakeRemote: LedgerRemote {
   /// The base of the first item of each action, as it was when sent.
   private(set) var sentBases: [Date?] = []
   private(set) var pulls = 0
+  /// Runs while an action is being sent, to queue another one meanwhile.
+  var whileSending: (@Sendable () async -> Void)?
+
+  func setWhileSending(_ hook: (@Sendable () async -> Void)?) { whileSending = hook }
 
   func setSnapshot(_ s: LedgerSnapshot) { snapshot = s }
 
@@ -46,6 +50,10 @@ private actor FakeRemote: LedgerRemote {
 
   func apply(_ action: LedgerAction) async throws -> ApplyOutcome {
     sent.append(action.id)
+    if let hook = whileSending {
+      whileSending = nil
+      await hook()
+    }
     sentBases.append(action.items.first?.base)
     guard !outcomes.isEmpty else { return .applied(stamps: [:]) }
     return try outcomes.removeFirst().get()
@@ -78,6 +86,23 @@ private actor FakeRemote: LedgerRemote {
     #expect(await remote.sent == [a.id])
     // Still never pulled: the copy must not be put in front of the repository yet.
     #expect(await sync.current.lastPulledAt == nil)
+  }
+
+  @Test func aChangeQueuedWhileARunIsInProgressIsStillSent() async throws {
+    let remote = FakeRemote()
+    let sync = LedgerSync(userId: "u", store: LedgerStore(root: root()), remote: remote)
+    await sync.open()
+    let (first, e1) = action("x")
+    let (second, e2) = action("y")
+    try await sync.enqueue(first, rows: LedgerRows(exercises: [e1]))
+    // While the first is on its way the user saves again, and that save asks for a send.
+    await remote.setWhileSending {
+      try? await sync.enqueue(second, rows: LedgerRows(exercises: [e2]))
+      _ = await sync.sync(pull: false)
+    }
+    #expect(await sync.sync() == .synced)
+    #expect(await remote.sent == [first.id, second.id])
+    #expect(await sync.current.outbox.isEmpty)
   }
 
   @Test func actionsGoOutOldestFirst() async throws {
