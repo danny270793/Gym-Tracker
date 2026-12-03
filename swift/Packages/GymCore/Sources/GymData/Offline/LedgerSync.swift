@@ -40,6 +40,8 @@ public actor LedgerSync {
   private let userId: String
   private var ledger: LocalLedger
   private var running = false
+  /// A change was queued while a run was in progress: the run goes once more before it ends.
+  private var rerun = false
 
   public init(userId: String, store: LedgerStore, remote: LedgerRemote) {
     self.userId = userId
@@ -75,16 +77,30 @@ public actor LedgerSync {
   }
 
   /// Pulls the server copy (unless [pull] is false), then sends the queue oldest first. A second
-  /// call while one is running returns `.synced` at once instead of running twice.
+  /// call while one is running returns `.synced` at once instead of running twice, and makes the
+  /// running one go over the queue again before it ends, so a change queued meanwhile is not left behind.
   ///
   /// After a local change the app sends with `pull: false`: it only has something to send, and
   /// downloading every row again for each tap would be wasteful. The copy still reaches the server
   /// copy at the next full sync (start, reconnect, pull to refresh).
   public func sync(pull: Bool = true) async -> SyncResult {
-    if running { return .synced }
+    if running {
+      rerun = true
+      return .synced
+    }
     running = true
     defer { running = false }
+    var result = await run(pull: pull)
+    while rerun {
+      rerun = false
+      guard result == .synced else { break }
+      result = await run(pull: false)
+    }
+    rerun = false
+    return result
+  }
 
+  private func run(pull: Bool) async -> SyncResult {
     if pull {
       do {
         let server = try await remote.pullLedger()
