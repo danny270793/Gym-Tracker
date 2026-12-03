@@ -66,6 +66,20 @@ private actor FakeRemote: LedgerRemote {
     #expect(await sync.current.lastPulledAt != nil)
   }
 
+  @Test func sendingAfterAWriteDoesNotDownloadEverythingAgain() async throws {
+    let remote = FakeRemote()
+    let sync = LedgerSync(userId: "u", store: LedgerStore(root: root()), remote: remote)
+    await sync.open()
+    let (a, e) = action("x")
+    try await sync.enqueue(a, rows: LedgerRows(exercises: [e]))
+
+    #expect(await sync.sync(pull: false) == .synced)
+    #expect(await remote.pulls == 0)
+    #expect(await remote.sent == [a.id])
+    // Still never pulled: the copy must not be put in front of the repository yet.
+    #expect(await sync.current.lastPulledAt == nil)
+  }
+
   @Test func actionsGoOutOldestFirst() async throws {
     let remote = FakeRemote()
     let sync = LedgerSync(userId: "u", store: LedgerStore(root: root()), remote: remote)
