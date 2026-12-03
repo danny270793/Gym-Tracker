@@ -42,6 +42,8 @@ public actor LedgerSync {
   private var running = false
   /// A change was queued while a run was in progress: the run goes once more before it ends.
   private var rerun = false
+  /// ...and that one wanted a download too.
+  private var rerunPull = false
 
   public init(userId: String, store: LedgerStore, remote: LedgerRemote) {
     self.userId = userId
@@ -86,17 +88,21 @@ public actor LedgerSync {
   public func sync(pull: Bool = true) async -> SyncResult {
     if running {
       rerun = true
+      rerunPull = rerunPull || pull
       return .synced
     }
     running = true
     defer { running = false }
     var result = await run(pull: pull)
     while rerun {
+      let again = rerunPull
       rerun = false
+      rerunPull = false
       guard result == .synced else { break }
-      result = await run(pull: false)
+      result = await run(pull: again)
     }
     rerun = false
+    rerunPull = false
     return result
   }
 
