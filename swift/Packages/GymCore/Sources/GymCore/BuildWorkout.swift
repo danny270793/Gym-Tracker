@@ -27,17 +27,17 @@ public struct BuildWorkout: Sendable {
       id: UUID().uuidString.lowercased(),
       exerciseId: planned.exerciseId,
       planned: PlannedTarget(sets: planned.sets, reps: planned.reps, load: planned.load),
-      sets: (0..<planned.sets).map { _ in WorkoutSet(reps: planned.reps, load: weight) }
+      sets: RestDefaults.applied(to: (0..<planned.sets).map { _ in WorkoutSet(reps: planned.reps, load: weight) })
     )
   }
 
   /// A row for an exercise added during the workout (not in the plan).
   public func adHocEntry(_ exerciseId: String, _ history: [Workout]) -> WorkoutExercise {
     let last = Self.lastSets(exerciseId, history)
-    let sets =
-      last.isEmpty
-      ? [WorkoutSet(reps: 8), WorkoutSet(reps: 8), WorkoutSet(reps: 8)]
-      : last.map { WorkoutSet(reps: $0.reps, load: $0.load) }
+    let sets = RestDefaults.applied(
+      to: last.isEmpty
+        ? [WorkoutSet(reps: 8), WorkoutSet(reps: 8), WorkoutSet(reps: 8)]
+        : last.map { WorkoutSet(reps: $0.reps, load: $0.load) })
     return WorkoutExercise(id: UUID().uuidString.lowercased(), exerciseId: exerciseId, sets: sets)
   }
 

@@ -215,22 +215,28 @@ public struct WorkoutSet: Equatable, Sendable, Codable {
   /// Pounds, or a disc count for stack exercises. 0 for bodyweight.
   public var load: Double
   public var completed: Bool
+  /// Rest taken after this set, in seconds. Nil when it was not recorded (every set saved
+  /// before this field existed, and any set where the user left it empty).
+  public var restSeconds: Int?
 
-  public init(reps: Int = 0, load: Double = 0, completed: Bool = true) {
+  public init(reps: Int = 0, load: Double = 0, completed: Bool = true, restSeconds: Int? = nil) {
     self.reps = reps
     self.load = load
     self.completed = completed
+    self.restSeconds = restSeconds
   }
 
   public var volume: Double { Double(reps) * load }
 
-  enum CodingKeys: String, CodingKey { case reps, load, weightLb, completed }
+  enum CodingKeys: String, CodingKey { case reps, load, weightLb, completed, restSeconds }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     reps = c.flexInt(.reps, default: 0)
     load = c.flexDoubleIfPresent(.load) ?? c.flexDouble(.weightLb, default: 0)
     completed = true
+    // Missing, null or not a number all mean "not recorded".
+    restSeconds = (try? c.decodeIfPresent(FlexInt.self, forKey: .restSeconds))?.value
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -238,6 +244,7 @@ public struct WorkoutSet: Equatable, Sendable, Codable {
     try c.encode(reps, forKey: .reps)
     try c.encode(load, forKey: .load)
     try c.encode(true, forKey: .completed)
+    try c.encodeIfPresent(restSeconds, forKey: .restSeconds)
   }
 }
 

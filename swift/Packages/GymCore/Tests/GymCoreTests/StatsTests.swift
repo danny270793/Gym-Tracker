@@ -221,6 +221,9 @@ private func workout(
   #expect(incline.sets.allSatisfy { $0.reps == 8 && $0.load == 55 })
   #expect(incline.planned == PlannedTarget(sets: 3, reps: 8))
   #expect(built.exercises[1].sets.map(\.load) == [40, 40])
+  // A new workout starts with 2 minutes of rest after each set and 3 after the last one of each exercise.
+  #expect(incline.sets.map(\.restSeconds) == [120, 120, 180])
+  #expect(built.exercises[1].sets.map(\.restSeconds) == [120, 180])
 }
 
 @Test func emptyWorkoutWithoutRoutine() {
@@ -234,6 +237,8 @@ private func workout(
   let builder = BuildWorkout()
   let row = builder.adHocEntry("curl", history)
   #expect(row.planned == nil)
-  #expect(row.sets == [WorkoutSet(reps: 12, load: 25), WorkoutSet(reps: 10, load: 25)])
+  // Reps and load come from the last session; the rest is the default (2 minutes, 3 after the last).
+  #expect(row.sets == [WorkoutSet(reps: 12, load: 25, restSeconds: 120), WorkoutSet(reps: 10, load: 25, restSeconds: 180)])
   #expect(builder.adHocEntry("new", history).sets.count == 3)
+  #expect(builder.adHocEntry("new", history).sets.map(\.restSeconds) == [120, 120, 180])
 }

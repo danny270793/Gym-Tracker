@@ -114,5 +114,10 @@
   "ledgerWaitingSection": {
     "en": "Waiting to send",
     "es": "Por enviar"
-  }
+  },
+  "restClear": {"en": "Clear rest", "es": "Quitar descanso"},
+  "restDone": {"en": "Done", "es": "Listo"},
+  "restMinutes": {"en": "Minutes", "es": "Minutos"},
+  "restSeconds": {"en": "Seconds", "es": "Segundos"},
+  "restTitle": {"en": "Rest", "es": "Descanso"}
 }

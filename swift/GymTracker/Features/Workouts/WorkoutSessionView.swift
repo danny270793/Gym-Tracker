@@ -3,6 +3,13 @@ import SwiftUI
 
 private struct ExerciseRoute: Hashable, Identifiable { let id: String }
 
+/// The set whose rest is being edited.
+private struct RestTarget: Identifiable {
+  let rowId: String
+  let index: Int
+  var id: String { "\(rowId)#\(index)" }
+}
+
 struct WorkoutSessionView: View {
   @Environment(AppModel.self) private var model
   @Environment(Preferences.self) private var prefs
@@ -10,14 +17,22 @@ struct WorkoutSessionView: View {
   let workoutId: String
 
   @State private var workout: Workout?
-  @State private var dirty = false
+  /// The workout as it was last saved (or loaded). Save is enabled only when `workout` differs from it.
+  @State private var saved: Workout?
   @State private var saving = false
   @State private var detail: ExerciseRoute?
+  @State private var restTarget: RestTarget?
   @State private var showAdd = false
   @State private var showFinish = false
   @State private var showRename = false
   @State private var titleDraft = ""
   @State private var removed: (index: Int, row: WorkoutExercise)?
+
+  /// True when something differs from what is saved. Putting every value back turns it off again.
+  private var dirty: Bool {
+    guard let workout, let saved else { return false }
+    return !workout.hasSameContent(as: saved)
+  }
 
   var body: some View {
     Group {
@@ -34,8 +49,12 @@ struct WorkoutSessionView: View {
         Button(workout?.title ?? "") { beginRename() }.font(.headline).lineLimit(1)
       }
       ToolbarItem(placement: .primaryAction) {
-        Button(L("save")) { Task { await save() } }
-          .disabled(!dirty || saving)
+        if saving {
+          ProgressView()
+        } else {
+          Button(L("save")) { Task { await save() } }
+            .disabled(!dirty)
+        }
       }
       ToolbarItem(placement: .primaryAction) {
         Menu {
@@ -48,10 +67,17 @@ struct WorkoutSessionView: View {
         } label: {
           Image(systemName: "ellipsis.circle")
         }
+        .disabled(saving)
       }
     }
     .sheet(isPresented: $showAdd) {
       ExercisePicker { id in addExercise(id) }
+    }
+    .sheet(item: $restTarget) { target in
+      RestPickerSheet(initial: restSeconds(target)) { seconds in
+        guard let row = workout?.exercises.first(where: { $0.id == target.rowId }) else { return }
+        updateSet(row, target.index) { $0.restSeconds = seconds }
+      }
     }
     .alert(L("workoutTitleLabel"), isPresented: $showRename) {
       TextField(L("workoutTitleLabel"), text: $titleDraft)
@@ -62,17 +88,33 @@ struct WorkoutSessionView: View {
       finishActions
     }
     .navigationDestination(item: $detail) { ExerciseDetailView(exerciseId: $0.id) }
+    // While saving, a loader covers the screen and blocks taps, so nothing is edited mid-upload.
+    .overlay {
+      if saving {
+        ZStack {
+          Color.black.opacity(0.08).ignoresSafeArea()
+          ProgressView().controlSize(.large)
+        }
+      }
+    }
     .onAppear { loadWorkout() }
   }
 
   /// Prefers the on-device draft, which holds edits that were never saved to Supabase.
   private func loadWorkout() {
     guard workout == nil else { return }
+    let stored = model.workout(workoutId)
+    saved = stored
     if let draft = WorkoutDraftStore.load(workoutId) {
-      workout = draft
-      dirty = true
+      // A draft identical to what is saved is not an edit: drop it so Save stays off.
+      if let stored, draft.hasSameContent(as: stored) {
+        WorkoutDraftStore.clear(workoutId)
+        workout = stored
+      } else {
+        workout = draft
+      }
     } else {
-      workout = model.workout(workoutId)
+      workout = stored
     }
   }
 
@@ -117,7 +159,10 @@ struct WorkoutSessionView: View {
         ColumnLabels(leading: [L("reps")], discs: load.isDiscs, reservesRemoveButton: true)
       }
       ForEach(Array(row.sets.enumerated()), id: \.offset) { setIndex, set in
-        setRow(row: row, index: setIndex, set: set, discs: load.isDiscs)
+        Group {
+          setRow(row: row, index: setIndex, set: set, discs: load.isDiscs)
+          restRow(row: row, index: setIndex, set: set)
+        }
       }
       Button(L("addSet"), systemImage: "plus") { addSet(row) }
     } header: {
@@ -150,6 +195,30 @@ struct WorkoutSessionView: View {
     }
   }
 
+  /// The rest after a set, between it and the next one. Tapping it edits the time.
+  private func restRow(row: WorkoutExercise, index: Int, set: WorkoutSet) -> some View {
+    Button {
+      restTarget = RestTarget(rowId: row.id, index: index)
+    } label: {
+      HStack(spacing: 6) {
+        Spacer()
+        Image(systemName: "timer")
+        Text(RestTime.text(set.restSeconds)).monospacedDigit()
+        Spacer()
+      }
+      .font(.footnote)
+      .foregroundStyle(set.restSeconds == nil ? .tertiary : .secondary)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(L("restTitle"))
+    .accessibilityValue(RestTime.text(set.restSeconds))
+  }
+
+  private func restSeconds(_ target: RestTarget) -> Int? {
+    workout?.exercises.first { $0.id == target.rowId }?.sets[safe: target.index]?.restSeconds
+  }
+
   private func setBinding(_ row: WorkoutExercise, _ index: Int, _ keyPath: WritableKeyPath<WorkoutSet, Int>) -> Binding<Int> {
     Binding(
       get: { workout?.exercises.first { $0.id == row.id }?.sets[safe: index]?[keyPath: keyPath] ?? 0 },
@@ -169,7 +238,6 @@ struct WorkoutSessionView: View {
     body(&current)
     current.updatedAt = .now
     workout = current
-    dirty = true
     WorkoutDraftStore.save(current)
   }
 
@@ -186,7 +254,8 @@ struct WorkoutSessionView: View {
     mutate { workout in
       guard let entry = workout.exercises.firstIndex(where: { $0.id == row.id }) else { return }
       let previous = workout.exercises[entry].sets.last ?? WorkoutSet(reps: 8)
-      workout.exercises[entry].sets.append(WorkoutSet(reps: previous.reps, load: previous.load))
+      workout.exercises[entry].sets = RestDefaults.appending(
+        WorkoutSet(reps: previous.reps, load: previous.load), to: workout.exercises[entry].sets)
     }
   }
 
@@ -194,7 +263,7 @@ struct WorkoutSessionView: View {
     mutate { workout in
       guard let entry = workout.exercises.firstIndex(where: { $0.id == row.id }) else { return }
       guard workout.exercises[entry].sets.indices.contains(index) else { return }
-      workout.exercises[entry].sets.remove(at: index)
+      workout.exercises[entry].sets = RestDefaults.removing(at: index, from: workout.exercises[entry].sets)
     }
   }
 
@@ -255,7 +324,7 @@ struct WorkoutSessionView: View {
     mutate { workout in
       workout.finishedAt = .now
     }
-    Task { await save() }
+    Task { await save(closeAfter: true) }
   }
 
   private func reopen() {
@@ -270,15 +339,16 @@ struct WorkoutSessionView: View {
   }
 
   /// The only place a session reaches Supabase. The local draft is cleared once the upload succeeds.
-  private func save() async {
+  /// Saving keeps the screen open; only finishing the workout closes it.
+  private func save(closeAfter: Bool = false) async {
     guard let workout, !saving else { return }
     saving = true
     defer { saving = false }
     guard await model.saveWorkout(workout) else { return }
     await model.raisePlanLoads(from: workout)
     WorkoutDraftStore.clear(workoutId)
-    dirty = false
-    dismiss()
+    saved = workout
+    if closeAfter { dismiss() }
   }
 }
 
