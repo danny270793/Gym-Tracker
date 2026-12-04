@@ -63,7 +63,10 @@ extension LedgerItem {
       "notes": .optional(e.notes),
       "sets": .array(
         e.sets.map { s in
-          .object(["reps": .number(Double(s.reps)), "load": .number(s.load), "completed": .bool(s.completed)])
+          .object([
+            "reps": .number(Double(s.reps)), "load": .number(s.load), "completed": .bool(s.completed),
+            "restSeconds": .optional(s.restSeconds),
+          ])
         }),
     ])
   }
