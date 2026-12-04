@@ -3,6 +3,13 @@ import SwiftUI
 
 private struct ExerciseRoute: Hashable, Identifiable { let id: String }
 
+/// The set whose rest is being edited.
+private struct RestTarget: Identifiable {
+  let rowId: String
+  let index: Int
+  var id: String { "\(rowId)#\(index)" }
+}
+
 struct WorkoutSessionView: View {
   @Environment(AppModel.self) private var model
   @Environment(Preferences.self) private var prefs
@@ -14,6 +21,7 @@ struct WorkoutSessionView: View {
   @State private var saved: Workout?
   @State private var saving = false
   @State private var detail: ExerciseRoute?
+  @State private var restTarget: RestTarget?
   @State private var showAdd = false
   @State private var showFinish = false
   @State private var showRename = false
@@ -64,6 +72,12 @@ struct WorkoutSessionView: View {
     }
     .sheet(isPresented: $showAdd) {
       ExercisePicker { id in addExercise(id) }
+    }
+    .sheet(item: $restTarget) { target in
+      RestPickerSheet(initial: restSeconds(target)) { seconds in
+        guard let row = workout?.exercises.first(where: { $0.id == target.rowId }) else { return }
+        updateSet(row, target.index) { $0.restSeconds = seconds }
+      }
     }
     .alert(L("workoutTitleLabel"), isPresented: $showRename) {
       TextField(L("workoutTitleLabel"), text: $titleDraft)
@@ -145,7 +159,10 @@ struct WorkoutSessionView: View {
         ColumnLabels(leading: [L("reps")], discs: load.isDiscs, reservesRemoveButton: true)
       }
       ForEach(Array(row.sets.enumerated()), id: \.offset) { setIndex, set in
-        setRow(row: row, index: setIndex, set: set, discs: load.isDiscs)
+        Group {
+          setRow(row: row, index: setIndex, set: set, discs: load.isDiscs)
+          restRow(row: row, index: setIndex, set: set)
+        }
       }
       Button(L("addSet"), systemImage: "plus") { addSet(row) }
     } header: {
@@ -176,6 +193,30 @@ struct WorkoutSessionView: View {
       }
       .buttonStyle(.plain)
     }
+  }
+
+  /// The rest after a set, between it and the next one. Tapping it edits the time.
+  private func restRow(row: WorkoutExercise, index: Int, set: WorkoutSet) -> some View {
+    Button {
+      restTarget = RestTarget(rowId: row.id, index: index)
+    } label: {
+      HStack(spacing: 6) {
+        Spacer()
+        Image(systemName: "timer")
+        Text(RestTime.text(set.restSeconds)).monospacedDigit()
+        Spacer()
+      }
+      .font(.footnote)
+      .foregroundStyle(set.restSeconds == nil ? .tertiary : .secondary)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(L("restTitle"))
+    .accessibilityValue(RestTime.text(set.restSeconds))
+  }
+
+  private func restSeconds(_ target: RestTarget) -> Int? {
+    workout?.exercises.first { $0.id == target.rowId }?.sets[safe: target.index]?.restSeconds
   }
 
   private func setBinding(_ row: WorkoutExercise, _ index: Int, _ keyPath: WritableKeyPath<WorkoutSet, Int>) -> Binding<Int> {
@@ -213,7 +254,8 @@ struct WorkoutSessionView: View {
     mutate { workout in
       guard let entry = workout.exercises.firstIndex(where: { $0.id == row.id }) else { return }
       let previous = workout.exercises[entry].sets.last ?? WorkoutSet(reps: 8)
-      workout.exercises[entry].sets.append(WorkoutSet(reps: previous.reps, load: previous.load))
+      workout.exercises[entry].sets = RestDefaults.appending(
+        WorkoutSet(reps: previous.reps, load: previous.load), to: workout.exercises[entry].sets)
     }
   }
 
@@ -221,7 +263,7 @@ struct WorkoutSessionView: View {
     mutate { workout in
       guard let entry = workout.exercises.firstIndex(where: { $0.id == row.id }) else { return }
       guard workout.exercises[entry].sets.indices.contains(index) else { return }
-      workout.exercises[entry].sets.remove(at: index)
+      workout.exercises[entry].sets = RestDefaults.removing(at: index, from: workout.exercises[entry].sets)
     }
   }
 
