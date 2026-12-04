@@ -17,6 +17,28 @@ The values are the same as the Flutter `.env.json` (`SUPABASE_URL`,
 `SUPABASE_ANON_KEY`). Without the file the app shows a "not configured" screen.
 The `gym_` migration has to be applied to that project first (supabase repo).
 
+## Offline sync (device copy)
+
+The app is local-first. After the first successful download, every screen reads a copy kept
+on the device (`Application Support/gym_local/<userId>/ledger.json`, written atomically), and every
+change is applied to that copy first and queued as ONE action: a routine or a workout travels
+with its exercises and sets, a nutrition or sleep entry is one row. The queue is sent when the
+device is online (at start, when the connection returns, after each change, on pull to refresh) to
+the RPC `gym_apply_action` in the supabase repo, which applies the whole action in a transaction and
+remembers its id, so a resend writes nothing twice.
+
+- Edits send only the changed columns: two devices editing different fields keep both; the same
+  field is last write wins.
+- The only conflict is editing something that was deleted on another device. A banner and the
+  Sync screen then offer "Keep mine" (brings it back) or "Use the other version".
+- Sign-out warns about unsent changes and erases this user's copy.
+- Photos need a connection (storage has no queue). Without the new RPC on the server, sync fails
+  and changes stay queued, so apply the `gym_apply_action` migration first.
+
+Pure logic is in `GymCore/Offline` (`LocalLedger`, `LedgerAction`) and the engine in
+`GymData/Offline` (`LedgerSync`, `LedgerBuilders`, `DeviceLedger`). The old direct path stays when no
+copy is attached.
+
 ## Behind a corporate network
 
 If sign-in fails with `NSURLErrorDomain -1200` / `-9802`, a corporate network
@@ -37,7 +59,7 @@ change.
 | Path | What |
 |---|---|
 | `Packages/GymCore/Sources/GymCore` | Entities, Monday-based weeks, lb/kg conversion, dashboard stats, exercise progress and workout building. No I/O. |
-| `Packages/GymCore/Sources/GymData` | Supabase repository (`gym_*` tables, `gym_save_routine` / `gym_save_workout`), offline JSON cache, legacy device-data upload. |
+| `Packages/GymCore/Sources/GymData` | Supabase repository (`gym_*` tables), offline JSON cache, legacy device-data upload, and the device copy with its sync queue (`Offline/`). |
 | `Packages/GymCore/Tests` | Swift Testing suites; the Flutter `test/` cases are ported here. |
 | `GymTracker/App` | App entry, session model, preferences (language, theme, Face ID, weight unit), tab shell. |
 | `GymTracker/Features` | Dashboard, workouts, plan, exercises, settings. |

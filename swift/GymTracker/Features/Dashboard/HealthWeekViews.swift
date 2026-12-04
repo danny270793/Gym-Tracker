@@ -34,7 +34,7 @@ struct HealthWeekCard: View {
       }
       .padding(.vertical, 4)
     }
-    .task {
+    .task(id: model.dataVersion) {
       await nutrition.load(model: model)
       await sleep.load(model: model)
     }
@@ -119,11 +119,12 @@ struct HealthWeekView: View {
     }
     .navigationTitle(L("healthWeekTitle"))
     .navigationBarTitleDisplayMode(.inline)
-    .task {
+    .task(id: model.dataVersion) {
       await nutrition.load(model: model)
       await sleep.load(model: model)
     }
     .refreshable {
+      await model.refresh()
       await nutrition.load(model: model)
       await sleep.load(model: model)
     }

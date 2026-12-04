@@ -33,12 +33,18 @@ public enum GymError: LocalizedError {
   }
 }
 
-/// Reads and writes the `gym_*` schema. Reads fall back to the on-device cache
-/// when the network is down. Writes need a connection.
+/// Reads and writes the `gym_*` schema.
+///
+/// With a device copy attached (`ledgerQueue`), every read comes from that copy and every write is
+/// applied to it and queued, so the app works the same offline. Without one, reads fall back to
+/// the on-device cache when the network is down and writes need a connection.
 public final class GymRepository: Sendable {
   public let client: SupabaseClient
   let cache: OfflineCache
   private let saves = SaveQueue()
+  /// The device copy. Empty until the app attaches one after sign-in; while it is empty,
+  /// reads and writes keep the direct path.
+  public let ledgerQueue = LedgerQueue()
 
   static let imageBucket = "gym-exercise-images"
   static let legacyFiles = ["exercises", "routines", "weekly_plan", "workouts"]
@@ -97,6 +103,7 @@ public final class GymRepository: Sendable {
 
   public func exercises() async throws -> Served<[Exercise]> {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.exercises(await sync.current)) }
     do {
       let rows: [Exercise] = try await client.from("gym_exercises").select()
         .is("deletedAt", value: nil).order("name").execute().value
@@ -113,6 +120,7 @@ public final class GymRepository: Sendable {
 
   public func saveExercise(_ exercise: Exercise) async throws -> Exercise {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSaveExercise(exercise, sync: sync) }
     try await client.from("gym_exercises").upsert(ExerciseWrite(exercise: exercise, userId: user)).execute()
     var list = await cache.read([Exercise].self, user: user, name: OfflineCache.exercises) ?? []
     if let index = list.firstIndex(where: { $0.id == exercise.id }) {
@@ -126,6 +134,12 @@ public final class GymRepository: Sendable {
 
   public func deleteExercise(_ exercise: Exercise) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() {
+      try await queuedDeleteExercise(exercise, sync: sync)
+      // The photos are in storage, which has no queue: removed now when online, otherwise left behind.
+      await removeImages(exercise.imagePaths)
+      return
+    }
     let now = GymJSON.formatTimestamp(.now)
     try await client.from("gym_exercises").update(SoftDelete(deletedAt: now, updatedAt: now)).eq("id", value: exercise.id)
       .execute()
@@ -180,6 +194,10 @@ public final class GymRepository: Sendable {
 
   public func plan() async throws -> Served<PlanSnapshot> {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() {
+      let ledger = await sync.current
+      return Served(value: PlanSnapshot(routines: LedgerReads.routines(ledger), plan: LedgerReads.plan(ledger)))
+    }
     do {
       let response = try await client.from("gym_routines").select("*, gym_routine_exercises(*)").is("deletedAt", value: nil)
         .execute()
@@ -202,6 +220,7 @@ public final class GymRepository: Sendable {
 
   public func saveRoutine(_ routine: Routine) async throws -> Routine {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSaveRoutine(routine, sync: sync) }
     try await client.rpc("gym_save_routine", params: SaveRoutineParams(p_routine: routine)).execute()
     var list = await cache.read([Routine].self, user: user, name: OfflineCache.routines) ?? []
     if let index = list.firstIndex(where: { $0.id == routine.id }) { list[index] = routine } else { list.append(routine) }
@@ -211,6 +230,7 @@ public final class GymRepository: Sendable {
 
   public func deleteRoutine(id: String) async throws -> WeeklyPlan {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedDeleteRoutine(id: id, sync: sync) }
     try await client.rpc("gym_delete_routine", params: IdParams(p_id: id)).execute()
     var list = await cache.read([Routine].self, user: user, name: OfflineCache.routines) ?? []
     list.removeAll { $0.id == id }
@@ -222,6 +242,7 @@ public final class GymRepository: Sendable {
 
   public func setDay(weekday: Int, routineId: String?) async throws -> WeeklyPlan {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSetDay(weekday: weekday, routineId: routineId, sync: sync) }
     if let routineId {
       try await client.from("gym_weekly_plan").upsert(
         PlanDayWrite(userId: user, weekday: weekday, routineId: routineId, updatedAt: .now),
@@ -242,6 +263,7 @@ public final class GymRepository: Sendable {
 
   public func workouts() async throws -> Served<[Workout]> {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.workouts(await sync.current)) }
     do {
       let response = try await client.from("gym_workouts")
         .select("*, gym_workout_exercises(*, gym_workout_sets(*))")
@@ -261,6 +283,7 @@ public final class GymRepository: Sendable {
 
   public func saveWorkout(_ workout: Workout) async throws -> Workout {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSaveWorkout(workout, sync: sync) }
     return try await saves.run { [client, cache] in
       try await client.rpc("gym_save_workout", params: SaveWorkoutParams(p_workout: workout)).execute()
       var list = await cache.read([Workout].self, user: user, name: OfflineCache.workouts) ?? []
@@ -273,6 +296,7 @@ public final class GymRepository: Sendable {
 
   public func deleteWorkout(id: String) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedDeleteWorkout(id: id, sync: sync) }
     try await saves.run { [client, cache] in
       let now = GymJSON.formatTimestamp(.now)
       try await client.from("gym_workouts").update(SoftDelete(deletedAt: now, updatedAt: now)).eq("id", value: id).execute()
@@ -286,6 +310,7 @@ public final class GymRepository: Sendable {
 
   public func nutritionProfile() async throws -> Served<NutritionProfile?> {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return Served(value: await sync.current.profile) }
     do {
       let rows: [NutritionProfile] = try await client.from("gym_nutrition_profiles").select().execute().value
       await cache.write(rows, user: user, name: OfflineCache.nutritionProfile)
@@ -302,6 +327,7 @@ public final class GymRepository: Sendable {
 
   public func saveNutritionProfile(_ profile: NutritionProfile) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSaveProfile(profile, sync: sync) }
     try await client.from("gym_nutrition_profiles").upsert(
       UserRow(value: profile, userId: user, updatedAt: .now), onConflict: "userId"
     ).execute()
@@ -310,6 +336,7 @@ public final class GymRepository: Sendable {
 
   public func foodEntries() async throws -> Served<[FoodEntry]> {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.foods(await sync.current)) }
     do {
       let rows: [FoodEntry] = try await client.from("gym_food_entries").select()
         .is("deletedAt", value: nil).order("date", ascending: false).execute().value
@@ -325,6 +352,7 @@ public final class GymRepository: Sendable {
 
   public func saveFoodEntry(_ entry: FoodEntry) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSaveFood(entry, sync: sync) }
     try await client.from("gym_food_entries").upsert(
       UserRow(value: entry, userId: user, updatedAt: .now, clearsDeletedAt: true)
     ).execute()
@@ -335,6 +363,7 @@ public final class GymRepository: Sendable {
 
   public func deleteFoodEntry(id: String) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedDeleteFood(id: id, sync: sync) }
     let now = GymJSON.formatTimestamp(.now)
     try await client.from("gym_food_entries").update(SoftDelete(deletedAt: now, updatedAt: now)).eq("id", value: id)
       .execute()
@@ -347,6 +376,7 @@ public final class GymRepository: Sendable {
 
   public func sleepEntries() async throws -> Served<[SleepEntry]> {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.sleeps(await sync.current)) }
     do {
       let rows: [SleepEntry] = try await client.from("gym_sleep_entries").select()
         .is("deletedAt", value: nil).order("endAt", ascending: false).execute().value
@@ -362,6 +392,7 @@ public final class GymRepository: Sendable {
 
   public func saveSleepEntry(_ entry: SleepEntry) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedSaveSleep(entry, sync: sync) }
     try await client.from("gym_sleep_entries").upsert(SleepWrite(entry: entry, userId: user)).execute()
     var list = await cache.read([SleepEntry].self, user: user, name: OfflineCache.sleepEntries) ?? []
     if let index = list.firstIndex(where: { $0.id == entry.id }) { list[index] = entry } else { list.append(entry) }
@@ -370,6 +401,7 @@ public final class GymRepository: Sendable {
 
   public func deleteSleepEntry(id: String) async throws {
     let user = try requireUser()
+    if let sync = await ledgerQueue.current() { return try await queuedDeleteSleep(id: id, sync: sync) }
     let now = GymJSON.formatTimestamp(.now)
     try await client.from("gym_sleep_entries").update(SoftDelete(deletedAt: now, updatedAt: now)).eq("id", value: id)
       .execute()
@@ -576,7 +608,7 @@ private struct SleepWrite: Encodable {
   }
 }
 
-private struct PlanDayRow: Decodable {
+struct PlanDayRow: Decodable {
   var weekday: Int
   var routineId: String
 }
@@ -609,7 +641,7 @@ private func contentType(_ ext: String) -> String {
   }
 }
 
-private func routinesFromRows(_ data: Data) throws -> [Routine] {
+func routinesFromRows(_ data: Data) throws -> [Routine] {
   let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
   return try rows.map { row in
     var copy = row
@@ -621,7 +653,7 @@ private func routinesFromRows(_ data: Data) throws -> [Routine] {
   }
 }
 
-private func workoutsFromRows(_ data: Data) throws -> [Workout] {
+func workoutsFromRows(_ data: Data) throws -> [Workout] {
   let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
   return try rows.map { row in
     var copy = row
@@ -649,13 +681,13 @@ private func workoutsFromRows(_ data: Data) throws -> [Workout] {
   }
 }
 
-private func jsonInt(_ value: Any?) -> Int {
+func jsonInt(_ value: Any?) -> Int {
   if let number = value as? NSNumber { return number.intValue }
   if let string = value as? String, let int = Int(string) { return int }
   return 0
 }
 
-private func decodeObject<T: Decodable>(_ type: T.Type, _ object: Any) throws -> T {
+func decodeObject<T: Decodable>(_ type: T.Type, _ object: Any) throws -> T {
   let data = try JSONSerialization.data(withJSONObject: object)
   return try GymJSON.decode(type, from: data)
 }

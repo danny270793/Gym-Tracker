@@ -61,6 +61,9 @@ struct SettingsView: View {
     .navigationTitle(L("settings"))
     .confirmationDialog(L("signOut"), isPresented: $confirmSignOut) {
       Button(L("signOut"), role: .destructive) { Task { await model.signOut() } }
+    } message: {
+      // Sign-out erases the copy on this device, so changes not sent yet would be lost.
+      if model.unsentCount > 0 { Text(L("ledgerUnsentOnSignOut", model.unsentCount)) }
     }
     .sheet(isPresented: $showEmail) { EmailSheet { message = $0 } }
     .sheet(isPresented: $showPassword) { PasswordSheet { message = $0 } }

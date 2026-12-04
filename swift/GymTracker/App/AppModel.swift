@@ -3,7 +3,8 @@ import GymCore
 import GymData
 import SwiftUI
 
-/// Signed-in data for every tab. Writes update the in-memory lists and Supabase.
+/// Signed-in data for every tab. Writes update the in-memory lists and, through the repository,
+/// the device copy (sent to Supabase when online) or Supabase directly when no copy is attached yet.
 @MainActor @Observable
 final class AppModel {
   private(set) var repo: GymRepository?
@@ -17,6 +18,21 @@ final class AppModel {
   private(set) var loaded = false
   var loadError: String?
   var actionError: String?
+  /// Bumped after each sync, so screens that load on their own (health tabs) reload.
+  private(set) var dataVersion = 0
+  /// Changes saved on this device and not sent yet.
+  private(set) var ledgerPending = 0
+  /// Changes the server refused because the row was deleted elsewhere; the user decides.
+  private(set) var ledgerConflicts: [LedgerAction] = []
+  private(set) var isOnline = true
+  /// The device copy for the signed-in user (nil without a session or without a server config).
+  private var deviceLedger: DeviceLedger?
+  private var networkTask: Task<Void, Never>?
+  /// Only the newest load may replace the lists: an older one that finishes late is stale.
+  private var reloadToken = 0
+
+  /// Changes that would be lost if the user signed out now.
+  var unsentCount: Int { ledgerPending + ledgerConflicts.count }
 
   init() {
     repo = GymConfig.fromBundle().map { GymRepository(config: $0) }
@@ -24,14 +40,89 @@ final class AppModel {
     if let repo {
       Task { await observeAuth(repo) }
     }
+    if isSignedIn { attachLedger() }
   }
+
+  // MARK: Device copy
+
+  /// Opens the device copy for the signed-in user and keeps it in step with the network.
+  func attachLedger() {
+    guard let repo, repo.userId != nil, deviceLedger == nil else { return }
+    let device = DeviceLedger(repo: repo)
+    deviceLedger = device
+    Task { [weak self] in
+      // A background send finished: refresh what the banner counts.
+      await device.onChange { [weak self] in await self?.refreshLedgerStatus() }
+      await self?.syncNow()
+    }
+    networkTask?.cancel()
+    networkTask = Task {
+      for await online in NetworkMonitor().updates {
+        isOnline = online
+        if online { await syncNow() }
+      }
+    }
+  }
+
+  /// Sends what is waiting, brings the server's changes in and reloads the lists.
+  func syncNow() async {
+    await deviceLedger?.syncNow()
+    await refreshLedgerStatus()
+    await reload()
+    dataVersion += 1
+  }
+
+  /// Pull to refresh: syncs when a device copy exists, otherwise reloads from the server.
+  func refresh() async {
+    if deviceLedger != nil { await syncNow() } else { await reload() }
+  }
+
+  /// Counts what is pending and what needs a decision, from the device copy.
+  func refreshLedgerStatus() async {
+    guard let ledger = await deviceLedger?.snapshot() else {
+      ledgerPending = 0
+      ledgerConflicts = []
+      return
+    }
+    ledgerPending = ledger.pendingCount
+    ledgerConflicts = ledger.outbox.filter { $0.status == .conflict }
+  }
+
+  /// The device copy, for the sync screen.
+  func currentLedger() async -> LocalLedger? { await deviceLedger?.snapshot() }
+
+  /// "Keep mine": send the conflicted change again so it brings the row back.
+  func keepMine(_ id: UUID) async {
+    await deviceLedger?.keepMine(id)
+    await syncNow()
+  }
+
+  /// "Use the other version": drop my change and keep what the server has.
+  func useServer(_ id: UUID) async {
+    await deviceLedger?.useServer(id)
+    await syncNow()
+  }
+
+  /// Stores call this after a write, so the banner counts the new change.
+  func didWrite() async { await refreshLedgerStatus() }
 
   private func observeAuth(_ repo: GymRepository) async {
     for await (_, session) in repo.client.auth.authStateChanges {
       let signedIn = session != nil
       if signedIn != isSignedIn {
         isSignedIn = signedIn
-        if !signedIn { clearLists() }
+        if signedIn {
+          attachLedger()
+        } else {
+          // The session ended without the user signing out: keep the files (unsent changes stay).
+          networkTask?.cancel()
+          networkTask = nil
+          await deviceLedger?.detach()
+          deviceLedger = nil
+          ledgerPending = 0
+          ledgerConflicts = []
+          clearLists()
+        }
       }
     }
   }
@@ -56,8 +147,10 @@ final class AppModel {
 
   func reload() async {
     guard let repo, isSignedIn else { return }
+    reloadToken += 1
+    let token = reloadToken
     loading = true
-    defer { loading = false }
+    defer { if token == reloadToken { loading = false } }
     if await repo.hasLegacyData() {
       do { _ = try await repo.migrateLegacyIfNeeded() } catch {
         GymLog.error("legacy upload failed", error)
@@ -68,6 +161,7 @@ final class AppModel {
       async let planResult = repo.plan()
       async let workoutResult = repo.workouts()
       let (exerciseServed, planServed, workoutServed) = try await (exerciseResult, planResult, workoutResult)
+      guard token == reloadToken else { return }
       exercises = exerciseServed.value.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
       routines = planServed.value.routines.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
       plan = planServed.value.plan
@@ -77,6 +171,7 @@ final class AppModel {
       loaded = true
     } catch {
       GymLog.error("load failed", error)
+      guard token == reloadToken else { return }
       if !loaded { loadError = L("loadError") }
     }
   }
@@ -86,10 +181,19 @@ final class AppModel {
     try await repo.signIn(email: email, password: password)
     isSignedIn = true
     loaded = false
+    attachLedger()
     await reload()
   }
 
+  /// Signs out and erases this user's device copy, changes not yet sent included. The sign-out
+  /// screen warns about them first (`unsentCount`).
   func signOut() async {
+    networkTask?.cancel()
+    networkTask = nil
+    await deviceLedger?.stop()
+    deviceLedger = nil
+    ledgerPending = 0
+    ledgerConflicts = []
     try? await repo?.signOut()
     isSignedIn = false
     clearLists()
@@ -111,6 +215,7 @@ final class AppModel {
     upsertExercise(exercise)
     do {
       _ = try await repo.saveExercise(exercise)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("save exercise", error)
@@ -125,6 +230,7 @@ final class AppModel {
     exercises.removeAll { $0.id == exercise.id }
     do {
       try await repo.deleteExercise(exercise)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("delete exercise", error)
@@ -144,6 +250,7 @@ final class AppModel {
     routines.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     do {
       _ = try await repo.saveRoutine(routine)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("save routine", error)
@@ -159,6 +266,7 @@ final class AppModel {
     plan = plan.withoutRoutine(id)
     do {
       plan = try await repo.deleteRoutine(id: id)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("delete routine", error)
@@ -173,6 +281,7 @@ final class AppModel {
     plan = plan.withDay(weekday, routineId: routineId)
     do {
       plan = try await repo.setDay(weekday: weekday, routineId: routineId)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("set day", error)
@@ -198,6 +307,7 @@ final class AppModel {
     workouts.sort { $0.date > $1.date }
     do {
       _ = try await repo.saveWorkout(workout)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("save workout", error)
@@ -232,6 +342,7 @@ final class AppModel {
     workouts.removeAll { $0.id == id }
     do {
       try await repo.deleteWorkout(id: id)
+      await refreshLedgerStatus()
       return true
     } catch {
       GymLog.error("delete workout", error)

@@ -37,7 +37,7 @@ struct ExercisesView: View {
     .sheet(isPresented: $showEditor) {
       NavigationStack { ExerciseEditorView(exerciseId: nil) }
     }
-    .refreshable { await model.reload() }
+    .refreshable { await model.refresh() }
   }
 
   private var list: some View {

@@ -43,7 +43,7 @@ struct PlanView: View {
         }
       }
     }
-    .refreshable { await model.reload() }
+    .refreshable { await model.refresh() }
   }
 
   private var list: some View {

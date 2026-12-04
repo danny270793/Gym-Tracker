@@ -3,7 +3,7 @@ import GymCore
 import GymData
 
 /// Daily protein goal inputs and the food log, stored in Supabase (`gym_nutrition_profiles`,
-/// `gym_food_entries`) with an offline read copy. Writes need a connection.
+/// `gym_food_entries`) with a copy on the device: reads and writes work offline and are sent later.
 @MainActor @Observable
 final class NutritionStore {
   private(set) var profile: NutritionProfile?
@@ -40,6 +40,7 @@ final class NutritionStore {
     do {
       try await repo.saveNutritionProfile(profile)
       self.profile = profile
+      await model.didWrite()
       return true
     } catch {
       GymLog.error("save nutrition profile", error)
@@ -54,6 +55,7 @@ final class NutritionStore {
     do {
       try await repo.saveFoodEntry(entry)
       if let index = entries.firstIndex(where: { $0.id == entry.id }) { entries[index] = entry } else { entries.append(entry) }
+      await model.didWrite()
       return true
     } catch {
       GymLog.error("save food entry", error)
@@ -68,6 +70,7 @@ final class NutritionStore {
     do {
       try await repo.deleteFoodEntry(id: entry.id)
       entries.removeAll { $0.id == entry.id }
+      await model.didWrite()
       return true
     } catch {
       GymLog.error("delete food entry", error)
