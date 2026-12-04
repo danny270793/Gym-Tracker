@@ -10,7 +10,8 @@ struct WorkoutSessionView: View {
   let workoutId: String
 
   @State private var workout: Workout?
-  @State private var dirty = false
+  /// The workout as it was last saved (or loaded). Save is enabled only when `workout` differs from it.
+  @State private var saved: Workout?
   @State private var saving = false
   @State private var detail: ExerciseRoute?
   @State private var showAdd = false
@@ -18,6 +19,12 @@ struct WorkoutSessionView: View {
   @State private var showRename = false
   @State private var titleDraft = ""
   @State private var removed: (index: Int, row: WorkoutExercise)?
+
+  /// True when something differs from what is saved. Putting every value back turns it off again.
+  private var dirty: Bool {
+    guard let workout, let saved else { return false }
+    return !workout.hasSameContent(as: saved)
+  }
 
   var body: some View {
     Group {
@@ -34,8 +41,12 @@ struct WorkoutSessionView: View {
         Button(workout?.title ?? "") { beginRename() }.font(.headline).lineLimit(1)
       }
       ToolbarItem(placement: .primaryAction) {
-        Button(L("save")) { Task { await save() } }
-          .disabled(!dirty || saving)
+        if saving {
+          ProgressView()
+        } else {
+          Button(L("save")) { Task { await save() } }
+            .disabled(!dirty)
+        }
       }
       ToolbarItem(placement: .primaryAction) {
         Menu {
@@ -48,6 +59,7 @@ struct WorkoutSessionView: View {
         } label: {
           Image(systemName: "ellipsis.circle")
         }
+        .disabled(saving)
       }
     }
     .sheet(isPresented: $showAdd) {
@@ -62,17 +74,33 @@ struct WorkoutSessionView: View {
       finishActions
     }
     .navigationDestination(item: $detail) { ExerciseDetailView(exerciseId: $0.id) }
+    // While saving, a loader covers the screen and blocks taps, so nothing is edited mid-upload.
+    .overlay {
+      if saving {
+        ZStack {
+          Color.black.opacity(0.08).ignoresSafeArea()
+          ProgressView().controlSize(.large)
+        }
+      }
+    }
     .onAppear { loadWorkout() }
   }
 
   /// Prefers the on-device draft, which holds edits that were never saved to Supabase.
   private func loadWorkout() {
     guard workout == nil else { return }
+    let stored = model.workout(workoutId)
+    saved = stored
     if let draft = WorkoutDraftStore.load(workoutId) {
-      workout = draft
-      dirty = true
+      // A draft identical to what is saved is not an edit: drop it so Save stays off.
+      if let stored, draft.hasSameContent(as: stored) {
+        WorkoutDraftStore.clear(workoutId)
+        workout = stored
+      } else {
+        workout = draft
+      }
     } else {
-      workout = model.workout(workoutId)
+      workout = stored
     }
   }
 
@@ -169,7 +197,6 @@ struct WorkoutSessionView: View {
     body(&current)
     current.updatedAt = .now
     workout = current
-    dirty = true
     WorkoutDraftStore.save(current)
   }
 
@@ -255,7 +282,7 @@ struct WorkoutSessionView: View {
     mutate { workout in
       workout.finishedAt = .now
     }
-    Task { await save() }
+    Task { await save(closeAfter: true) }
   }
 
   private func reopen() {
@@ -270,15 +297,16 @@ struct WorkoutSessionView: View {
   }
 
   /// The only place a session reaches Supabase. The local draft is cleared once the upload succeeds.
-  private func save() async {
+  /// Saving keeps the screen open; only finishing the workout closes it.
+  private func save(closeAfter: Bool = false) async {
     guard let workout, !saving else { return }
     saving = true
     defer { saving = false }
     guard await model.saveWorkout(workout) else { return }
     await model.raisePlanLoads(from: workout)
     WorkoutDraftStore.clear(workoutId)
-    dirty = false
-    dismiss()
+    saved = workout
+    if closeAfter { dismiss() }
   }
 }
 
