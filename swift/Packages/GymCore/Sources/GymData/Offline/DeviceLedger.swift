@@ -5,27 +5,40 @@ import GymCore
 /// the copy in front of the repository the first time a download has filled it (until then
 /// the screens keep reading the server, so the first launch never shows an empty app).
 public actor DeviceLedger {
-  private let repo: GymRepository
+  private let remote: LedgerRemote
+  private let queue: LedgerQueue
+  private let store: LedgerStore
+  private let currentUser: @Sendable () -> String?
   private var sync: LedgerSync?
   private var userId: String?
   private var attached = false
 
-  public init(repo: GymRepository) { self.repo = repo }
+  public init(repo: GymRepository) {
+    self.init(remote: repo, queue: repo.ledgerQueue, store: .shared, currentUser: { [repo] in repo.userId })
+  }
+
+  init(remote: LedgerRemote, queue: LedgerQueue, store: LedgerStore, currentUser: @escaping @Sendable () -> String?) {
+    self.remote = remote
+    self.queue = queue
+    self.store = store
+    self.currentUser = currentUser
+  }
 
   /// The user this copy belongs to, nil before `start`.
   public var owner: String? { userId }
 
-  /// Opens the copy for the signed-in user. Calling it again does nothing.
+  /// Opens the copy for the signed-in user. Calling it again does nothing. It only reads the disk:
+  /// it never waits for the network, so a copy downloaded before is in use as soon as it returns.
   public func start() async {
-    guard sync == nil, let uid = repo.userId else { return }
-    let s = LedgerSync(userId: uid, store: .shared, remote: repo)
+    guard sync == nil, let uid = currentUser() else { return }
+    let s = LedgerSync(userId: uid, store: store, remote: remote)
     await s.open()
     sync = s
     userId = uid
     // A copy that was downloaded in an earlier run is already full: use it from the start, so a
     // launch without connection shows the data at once instead of waiting for a download to fail.
     if await s.current.lastPulledAt != nil {
-      await repo.ledgerQueue.attach(s)
+      await queue.attach(s)
       attached = true
     }
   }
@@ -37,7 +50,7 @@ public actor DeviceLedger {
     guard let sync else { return nil }
     let result = await sync.sync()
     if !attached, await sync.current.lastPulledAt != nil {
-      await repo.ledgerQueue.attach(sync)
+      await queue.attach(sync)
       attached = true
     }
     return result
@@ -57,14 +70,14 @@ public actor DeviceLedger {
 
   /// Called after a background send, to refresh what the app counts.
   public func onChange(_ handler: (@Sendable () async -> Void)?) async {
-    await repo.ledgerQueue.observe(handler)
+    await queue.observe(handler)
   }
 
   /// The session ended without the user signing out: stops using the copy but keeps its files,
   /// so changes not yet sent are still there if the same user signs in again.
   public func detach() async {
-    await repo.ledgerQueue.attach(nil)
-    await repo.ledgerQueue.observe(nil)
+    await queue.attach(nil)
+    await queue.observe(nil)
     sync = nil
     userId = nil
     attached = false
