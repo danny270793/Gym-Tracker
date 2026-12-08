@@ -94,6 +94,14 @@ public struct LocalLedger: Codable, Sendable, Equatable {
 
   // MARK: Reading
 
+  /// True when both copies put the same rows on screen. Download times, versions and the
+  /// outbox are left out, so a sync that changed nothing visible does not reload the screens.
+  public func showsSame(as other: LocalLedger) -> Bool {
+    exercises == other.exercises && routines == other.routines && plan == other.plan
+      && workouts == other.workouts && foods == other.foods && sleeps == other.sleeps
+      && profile == other.profile
+  }
+
   public var pendingCount: Int { outbox.filter { $0.status == .pending }.count }
   public var conflictCount: Int { outbox.filter { $0.status == .conflict }.count }
 
