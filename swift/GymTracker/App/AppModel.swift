@@ -28,8 +28,12 @@ final class AppModel {
   /// The device copy for the signed-in user (nil without a session or without a server config).
   private var deviceLedger: DeviceLedger?
   private var networkTask: Task<Void, Never>?
+  /// Opening the device copy (a disk read, never the network). Reads wait for it so they come
+  /// from the copy and not from the server.
+  private var deviceStart: Task<Void, Never>?
   /// Only the newest load may replace the lists: an older one that finishes late is stale.
   private var reloadToken = 0
+  private var migratingLegacy = false
 
   /// Changes that would be lost if the user signed out now.
   var unsentCount: Int { ledgerPending + ledgerConflicts.count }
@@ -50,11 +54,15 @@ final class AppModel {
     guard let repo, repo.userId != nil, deviceLedger == nil else { return }
     let device = DeviceLedger(repo: repo)
     deviceLedger = device
-    Task { [weak self] in
+    deviceStart = Task { [weak self] in
       // A background send finished: refresh what the banner counts.
       await device.onChange { [weak self] in await self?.refreshLedgerStatus() }
-      await self?.syncNow()
+      await device.start()
+      await self?.refreshLedgerStatus()
     }
+    // Show what is saved at once; the download and the send run on their own afterwards.
+    Task { [weak self] in await self?.loadIfNeeded() }
+    Task { [weak self] in await self?.syncNow() }
     networkTask?.cancel()
     networkTask = Task {
       for await online in NetworkMonitor().updates {
@@ -64,10 +72,24 @@ final class AppModel {
     }
   }
 
-  /// Sends what is waiting, brings the server's changes in and reloads the lists.
+  /// Waits until the device copy is open (a disk read), so a read never goes to the server first.
+  func waitForDeviceCopy() async { await deviceStart?.value }
+
+  /// Sends what is waiting, brings the server's changes in and reloads the lists, in the
+  /// background: screens already show the saved data and only change if the sync brought news.
   func syncNow() async {
+    await waitForDeviceCopy()
+    let before = await deviceLedger?.snapshot()
     await deviceLedger?.syncNow()
+    let after = await deviceLedger?.snapshot()
     await refreshLedgerStatus()
+    guard let after else {
+      await reload()
+      dataVersion += 1
+      return
+    }
+    // Nothing visible changed (offline, or the server had nothing new): leave the screens alone.
+    if loaded, let before, before.lastPulledAt != nil, before.showsSame(as: after) { return }
     await reload()
     dataVersion += 1
   }
@@ -119,6 +141,7 @@ final class AppModel {
           networkTask = nil
           await deviceLedger?.detach()
           deviceLedger = nil
+          deviceStart = nil
           ledgerPending = 0
           ledgerConflicts = []
           clearLists()
@@ -147,32 +170,49 @@ final class AppModel {
 
   func reload() async {
     guard let repo, isSignedIn else { return }
+    await waitForDeviceCopy()
     reloadToken += 1
     let token = reloadToken
     loading = true
     defer { if token == reloadToken { loading = false } }
-    if await repo.hasLegacyData() {
-      do { _ = try await repo.migrateLegacyIfNeeded() } catch {
-        GymLog.error("legacy upload failed", error)
-      }
-    }
     do {
       async let exerciseResult = repo.exercises()
       async let planResult = repo.plan()
       async let workoutResult = repo.workouts()
       let (exerciseServed, planServed, workoutServed) = try await (exerciseResult, planResult, workoutResult)
       guard token == reloadToken else { return }
-      exercises = exerciseServed.value.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-      routines = planServed.value.routines.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-      plan = planServed.value.plan
-      workouts = workoutServed.value
-      fromCache = exerciseServed.fromCache || planServed.fromCache || workoutServed.fromCache
-      loadError = nil
+      // Assign only what changed, so a refresh that found nothing new does not redraw the screens.
+      let newExercises = exerciseServed.value.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+      let newRoutines = planServed.value.routines.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+      if exercises != newExercises { exercises = newExercises }
+      if routines != newRoutines { routines = newRoutines }
+      if plan != planServed.value.plan { plan = planServed.value.plan }
+      if workouts != workoutServed.value { workouts = workoutServed.value }
+      let newFromCache = exerciseServed.fromCache || planServed.fromCache || workoutServed.fromCache
+      if fromCache != newFromCache { fromCache = newFromCache }
+      if loadError != nil { loadError = nil }
       loaded = true
+      migrateLegacyInBackground()
     } catch {
       GymLog.error("load failed", error)
       guard token == reloadToken else { return }
       if !loaded { loadError = L("loadError") }
+    }
+  }
+
+  /// Uploads data left by the device-only first version. It runs after the screens have their
+  /// data, never in front of them, and reloads once it has uploaded something.
+  private func migrateLegacyInBackground() {
+    guard let repo, !migratingLegacy else { return }
+    migratingLegacy = true
+    Task { [weak self] in
+      defer { self?.migratingLegacy = false }
+      guard await repo.hasLegacyData() else { return }
+      do {
+        if try await repo.migrateLegacyIfNeeded() { await self?.reload() }
+      } catch {
+        GymLog.error("legacy upload failed", error)
+      }
     }
   }
 
@@ -192,6 +232,7 @@ final class AppModel {
     networkTask = nil
     await deviceLedger?.stop()
     deviceLedger = nil
+    deviceStart = nil
     ledgerPending = 0
     ledgerConflicts = []
     try? await repo?.signOut()
