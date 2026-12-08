@@ -99,11 +99,19 @@ public final class GymRepository: Sendable {
     return await cache.entries(user: userId)
   }
 
+  /// Before the first download has filled the device copy, a list saved by an earlier version is
+  /// shown at once instead of waiting for the server. The sync that follows replaces it.
+  func savedFirst<T: Codable & Sendable>(_ type: T.Type, user: String, name: String) async -> Served<T>? {
+    guard let saved = await cache.read(type, user: user, name: name) else { return nil }
+    return Served(value: saved, fromCache: true)
+  }
+
   // MARK: Exercises
 
   public func exercises() async throws -> Served<[Exercise]> {
     let user = try requireUser()
     if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.exercises(await sync.current)) }
+    if let saved = await savedFirst([Exercise].self, user: user, name: OfflineCache.exercises) { return saved }
     do {
       let rows: [Exercise] = try await client.from("gym_exercises").select()
         .is("deletedAt", value: nil).order("name").execute().value
@@ -136,8 +144,10 @@ public final class GymRepository: Sendable {
     let user = try requireUser()
     if let sync = await ledgerQueue.current() {
       try await queuedDeleteExercise(exercise, sync: sync)
-      // The photos are in storage, which has no queue: removed now when online, otherwise left behind.
-      await removeImages(exercise.imagePaths)
+      // The photos are in storage, which has no queue: removed in the background when online,
+      // otherwise left behind. The delete itself must not wait for it.
+      let paths = exercise.imagePaths
+      Task { [self] in await removeImages(paths) }
       return
     }
     let now = GymJSON.formatTimestamp(.now)
@@ -197,6 +207,10 @@ public final class GymRepository: Sendable {
     if let sync = await ledgerQueue.current() {
       let ledger = await sync.current
       return Served(value: PlanSnapshot(routines: LedgerReads.routines(ledger), plan: LedgerReads.plan(ledger)))
+    }
+    if let routines = await savedFirst([Routine].self, user: user, name: OfflineCache.routines) {
+      let weekly = await cache.read(WeeklyPlan.self, user: user, name: OfflineCache.weeklyPlan) ?? WeeklyPlan()
+      return Served(value: PlanSnapshot(routines: routines.value, plan: weekly), fromCache: true)
     }
     do {
       let response = try await client.from("gym_routines").select("*, gym_routine_exercises(*)").is("deletedAt", value: nil)
@@ -264,6 +278,9 @@ public final class GymRepository: Sendable {
   public func workouts() async throws -> Served<[Workout]> {
     let user = try requireUser()
     if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.workouts(await sync.current)) }
+    if let saved = await savedFirst([Workout].self, user: user, name: OfflineCache.workouts) {
+      return Served(value: saved.value.sorted { $0.date > $1.date }, fromCache: true)
+    }
     do {
       let response = try await client.from("gym_workouts")
         .select("*, gym_workout_exercises(*, gym_workout_sets(*))")
@@ -311,6 +328,9 @@ public final class GymRepository: Sendable {
   public func nutritionProfile() async throws -> Served<NutritionProfile?> {
     let user = try requireUser()
     if let sync = await ledgerQueue.current() { return Served(value: await sync.current.profile) }
+    if let saved = await savedFirst([NutritionProfile].self, user: user, name: OfflineCache.nutritionProfile) {
+      return Served(value: saved.value.first, fromCache: true)
+    }
     do {
       let rows: [NutritionProfile] = try await client.from("gym_nutrition_profiles").select().execute().value
       await cache.write(rows, user: user, name: OfflineCache.nutritionProfile)
@@ -337,6 +357,7 @@ public final class GymRepository: Sendable {
   public func foodEntries() async throws -> Served<[FoodEntry]> {
     let user = try requireUser()
     if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.foods(await sync.current)) }
+    if let saved = await savedFirst([FoodEntry].self, user: user, name: OfflineCache.foodEntries) { return saved }
     do {
       let rows: [FoodEntry] = try await client.from("gym_food_entries").select()
         .is("deletedAt", value: nil).order("date", ascending: false).execute().value
@@ -377,6 +398,7 @@ public final class GymRepository: Sendable {
   public func sleepEntries() async throws -> Served<[SleepEntry]> {
     let user = try requireUser()
     if let sync = await ledgerQueue.current() { return Served(value: LedgerReads.sleeps(await sync.current)) }
+    if let saved = await savedFirst([SleepEntry].self, user: user, name: OfflineCache.sleepEntries) { return saved }
     do {
       let rows: [SleepEntry] = try await client.from("gym_sleep_entries").select()
         .is("deletedAt", value: nil).order("endAt", ascending: false).execute().value

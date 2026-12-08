@@ -298,3 +298,22 @@ private func remove(_ id: String, name: String = "Press") -> LedgerAction {
     #expect(ledger.displayName(for: a.items[0]) == "Squat")
   }
 }
+
+@Suite struct ShowsSameTests {
+  @Test func aDownloadThatBringsNothingNewShowsTheSame() {
+    var before = LocalLedger(userId: "u")
+    before.merge(LedgerSnapshot(exercises: [exercise("x")]), now: when)
+    var after = before
+    after.merge(LedgerSnapshot(exercises: [exercise("x")]), now: when.addingTimeInterval(60))
+    #expect(before != after || before.lastPulledAt != after.lastPulledAt)
+    #expect(before.showsSame(as: after))
+  }
+
+  @Test func aNewRowShowsDifferent() {
+    var before = LocalLedger(userId: "u")
+    before.merge(LedgerSnapshot(exercises: [exercise("x")]), now: when)
+    var after = before
+    after.merge(LedgerSnapshot(exercises: [exercise("x"), exercise("y", name: "Row")]), now: when.addingTimeInterval(60))
+    #expect(!before.showsSame(as: after))
+  }
+}

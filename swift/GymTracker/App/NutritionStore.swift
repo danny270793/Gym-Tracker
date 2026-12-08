@@ -16,6 +16,7 @@ final class NutritionStore {
   func entries(on day: Date) -> [FoodEntry] { GymCore.entries(entries, on: day) }
 
   func load(model: AppModel) async {
+    await model.waitForDeviceCopy()
     guard let repo = model.repo, let user = repo.userId else { return }
     if user != userId {
       userId = user
@@ -26,8 +27,8 @@ final class NutritionStore {
       async let profileResult = repo.nutritionProfile()
       async let entriesResult = repo.foodEntries()
       let (served, list) = try await (profileResult, entriesResult)
-      profile = served.value
-      entries = list.value
+      if profile != served.value { profile = served.value }
+      if entries != list.value { entries = list.value }
       fromCache = served.fromCache || list.fromCache
     } catch {
       GymLog.error("load nutrition", error)
