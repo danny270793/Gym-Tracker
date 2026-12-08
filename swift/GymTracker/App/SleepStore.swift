@@ -11,6 +11,7 @@ final class SleepStore {
   private var userId: String?
 
   func load(model: AppModel) async {
+    await model.waitForDeviceCopy()
     guard let repo = model.repo, let user = repo.userId else { return }
     if user != userId {
       userId = user
@@ -18,7 +19,7 @@ final class SleepStore {
     }
     do {
       let served = try await repo.sleepEntries()
-      entries = served.value
+      if entries != served.value { entries = served.value }
       fromCache = served.fromCache
     } catch {
       GymLog.error("load sleep", error)
