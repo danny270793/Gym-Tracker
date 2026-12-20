@@ -99,6 +99,13 @@ struct HealthWeekView: View {
       } footer: {
         Text(L("healthRulesNote"))
       }
+      Section {
+        NavigationLink {
+          HealthTrendsView()
+        } label: {
+          Label(L("trendsTitle"), systemImage: "chart.xyaxis.line")
+        }
+      }
       if nutrition.targets == nil {
         Section {
           Button(L("nutritionSetGoals"), systemImage: "target") { showProfile = true }
