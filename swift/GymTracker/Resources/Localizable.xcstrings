@@ -624,6 +624,9 @@
         }
       }
     },
+    "Danny Vaca" : {
+
+    },
     "dashboardAvgDuration" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5367,6 +5370,40 @@
         }
       }
     },
+    "settingsDefaultRest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rest between sets"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descanso entre series"
+          }
+        }
+      }
+    },
+    "settingsDefaultRestFooter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New workouts start with this rest after each set. The rest after the last set of an exercise stays at 3:00."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los nuevos entrenamientos empiezan con este descanso después de cada serie. El descanso después de la última serie de un ejercicio sigue en 3:00."
+          }
+        }
+      }
+    },
     "settingsLanguage" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6026,6 +6063,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Libras (lb)"
+          }
+        }
+      }
+    },
+    "settingsWorkoutsSection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workouts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrenamientos"
           }
         }
       }
@@ -6761,23 +6815,6 @@
         }
       }
     },
-    "trendPeriod30" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "30 days"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "30 días"
-          }
-        }
-      }
-    },
     "trendPeriod7" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6791,6 +6828,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "7 días"
+          }
+        }
+      }
+    },
+    "trendPeriod30" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 days"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 días"
           }
         }
       }
