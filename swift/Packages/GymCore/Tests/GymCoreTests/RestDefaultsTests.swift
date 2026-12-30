@@ -16,6 +16,11 @@ private func sets(_ rests: [Int?]) -> [WorkoutSet] { rests.map { WorkoutSet(reps
     #expect(result.map(\.restSeconds) == [120, 120, 180])
   }
 
+  @Test func theSettingChangesTheRestBetweenSets() {
+    let result = RestDefaults.applied(to: sets([nil, nil, nil]), between: 180)
+    #expect(result.map(\.restSeconds) == [180, 180, 180])
+  }
+
   @Test func aSingleSetGetsTheLastSetRest() {
     #expect(RestDefaults.applied(to: sets([nil])).map(\.restSeconds) == [180])
   }
