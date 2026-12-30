@@ -255,7 +255,8 @@ struct WorkoutSessionView: View {
       guard let entry = workout.exercises.firstIndex(where: { $0.id == row.id }) else { return }
       let previous = workout.exercises[entry].sets.last ?? WorkoutSet(reps: 8)
       workout.exercises[entry].sets = RestDefaults.appending(
-        WorkoutSet(reps: previous.reps, load: previous.load), to: workout.exercises[entry].sets)
+        WorkoutSet(reps: previous.reps, load: previous.load), to: workout.exercises[entry].sets,
+        between: prefs.defaultRestBetween)
     }
   }
 
@@ -263,7 +264,8 @@ struct WorkoutSessionView: View {
     mutate { workout in
       guard let entry = workout.exercises.firstIndex(where: { $0.id == row.id }) else { return }
       guard workout.exercises[entry].sets.indices.contains(index) else { return }
-      workout.exercises[entry].sets = RestDefaults.removing(at: index, from: workout.exercises[entry].sets)
+      workout.exercises[entry].sets = RestDefaults.removing(
+        at: index, from: workout.exercises[entry].sets, between: prefs.defaultRestBetween)
     }
   }
 
@@ -305,7 +307,7 @@ struct WorkoutSessionView: View {
   }
 
   private func addExercise(_ id: String) {
-    let row = BuildWorkout().adHocEntry(id, model.workouts.filter { $0.id != workoutId })
+    let row = BuildWorkout(between: prefs.defaultRestBetween).adHocEntry(id, model.workouts.filter { $0.id != workoutId })
     mutate { $0.exercises.append(row) }
   }
 
