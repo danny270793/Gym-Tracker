@@ -47,6 +47,15 @@ struct SettingsView: View {
           Text(L("settingsWeightUnitKg")).tag(WeightUnit.kg)
         }
       }
+      Section {
+        Picker(L("settingsDefaultRest"), selection: restBinding) {
+          ForEach(Self.restChoices, id: \.self) { Text(RestTime.text($0)).tag($0) }
+        }
+      } header: {
+        Text(L("settingsWorkoutsSection"))
+      } footer: {
+        Text(L("settingsDefaultRestFooter"))
+      }
       Section(L("settingsAboutSection")) {
         NavigationLink(L("settingsAboutApp")) { LegalView(kind: .about) }
         Button(L("rateApp")) { requestReview() }
@@ -79,6 +88,11 @@ struct SettingsView: View {
   }
   private var themeBinding: Binding<AppTheme> {
     Binding(get: { prefs.theme }, set: { prefs.theme = $0 })
+  }
+  /// Rests offered for "Default rest between sets", in seconds.
+  static let restChoices = [60, 90, 120, 150, 180, 240, 300]
+  private var restBinding: Binding<Int> {
+    Binding(get: { prefs.defaultRestBetween }, set: { prefs.defaultRestBetween = $0 })
   }
   private var unitBinding: Binding<WeightUnit> {
     Binding(get: { prefs.weightUnit }, set: { prefs.weightUnit = $0 })

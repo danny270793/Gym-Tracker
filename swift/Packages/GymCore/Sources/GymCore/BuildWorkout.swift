@@ -5,7 +5,12 @@ import Foundation
 /// Each planned exercise gets its planned sets and reps. The load is the plan's
 /// target, otherwise the heaviest completed load from the most recent session.
 public struct BuildWorkout: Sendable {
-  public init() {}
+  /// Rest after each set, except the last one of an exercise (see `RestDefaults`).
+  public var between: Int = RestDefaults.between
+
+  public init(between: Int = RestDefaults.between) {
+    self.between = between
+  }
 
   public func callAsFunction(
     date: Date, title: String, routine: Routine?, history: [Workout], now: Date = .now
@@ -27,7 +32,7 @@ public struct BuildWorkout: Sendable {
       id: UUID().uuidString.lowercased(),
       exerciseId: planned.exerciseId,
       planned: PlannedTarget(sets: planned.sets, reps: planned.reps, load: planned.load),
-      sets: RestDefaults.applied(to: (0..<planned.sets).map { _ in WorkoutSet(reps: planned.reps, load: weight) })
+      sets: RestDefaults.applied(to: (0..<planned.sets).map { _ in WorkoutSet(reps: planned.reps, load: weight) }, between: between)
     )
   }
 
@@ -37,7 +42,8 @@ public struct BuildWorkout: Sendable {
     let sets = RestDefaults.applied(
       to: last.isEmpty
         ? [WorkoutSet(reps: 8), WorkoutSet(reps: 8), WorkoutSet(reps: 8)]
-        : last.map { WorkoutSet(reps: $0.reps, load: $0.load) })
+        : last.map { WorkoutSet(reps: $0.reps, load: $0.load) },
+      between: between)
     return WorkoutExercise(id: UUID().uuidString.lowercased(), exerciseId: exerciseId, sets: sets)
   }
 

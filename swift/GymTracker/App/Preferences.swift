@@ -58,6 +58,11 @@ final class Preferences {
     didSet { defaults.set(weightUnit.rawValue, forKey: "app_weight_unit") }
   }
 
+  /// Rest after each set in a new workout, in seconds. Device-only.
+  var defaultRestBetween: Int {
+    didSet { defaults.set(defaultRestBetween, forKey: "app_default_rest_between") }
+  }
+
   /// Hours of sleep that count as "reached" in the weekly health view. Device-only.
   var sleepGoalHours: Double {
     didSet { defaults.set(sleepGoalHours, forKey: "app_sleep_goal_hours") }
@@ -70,6 +75,8 @@ final class Preferences {
     theme = AppTheme(rawValue: defaults.string(forKey: "app_theme_preference") ?? "") ?? .system
     biometricUnlock = defaults.bool(forKey: "app_biometric_unlock_enabled")
     weightUnit = WeightUnit(rawValue: defaults.string(forKey: "app_weight_unit") ?? "") ?? .lb
+    let savedRest = defaults.integer(forKey: "app_default_rest_between")
+    defaultRestBetween = savedRest > 0 ? savedRest : RestDefaults.between
     L10n.apply(language)
   }
 

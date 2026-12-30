@@ -60,6 +60,7 @@ struct WorkoutsView: View {
 
 private struct TodayCard: View {
   @Environment(AppModel.self) private var model
+  @Environment(Preferences.self) private var prefs
 
   var body: some View {
     card(Date.now)
@@ -90,12 +91,12 @@ private struct TodayCard: View {
     } else if let routine {
       Text(routine.title).font(.title3.bold())
       Text(LP("routineSummary", routine.exercises.count, routine.totalSets)).foregroundStyle(.secondary)
-      Button(L("startWorkout")) { Task { _ = await model.startWorkout(date: .now, title: routine.title, routine: routine) } }
+      Button(L("startWorkout")) { Task { _ = await model.startWorkout(date: .now, title: routine.title, routine: routine, restBetween: prefs.defaultRestBetween) } }
         .buttonStyle(.borderedProminent)
     } else {
       Text(L("noPlanYet")).font(.title3.bold())
       Text(L("restDayHint")).foregroundStyle(.secondary)
-      Button(L("startWorkout")) { Task { _ = await model.startWorkout(date: .now, title: L("emptyWorkoutTitle"), routine: nil) } }
+      Button(L("startWorkout")) { Task { _ = await model.startWorkout(date: .now, title: L("emptyWorkoutTitle"), routine: nil, restBetween: prefs.defaultRestBetween) } }
         .buttonStyle(.borderedProminent)
     }
   }
@@ -129,6 +130,7 @@ private struct WorkoutRow: View {
 
 private struct StartWorkoutSheet: View {
   @Environment(AppModel.self) private var model
+  @Environment(Preferences.self) private var prefs
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -137,7 +139,7 @@ private struct StartWorkoutSheet: View {
         ForEach(model.routines) { routine in
           Button {
             Task {
-              _ = await model.startWorkout(date: .now, title: routine.title, routine: routine)
+              _ = await model.startWorkout(date: .now, title: routine.title, routine: routine, restBetween: prefs.defaultRestBetween)
               dismiss()
             }
           } label: {
@@ -150,7 +152,7 @@ private struct StartWorkoutSheet: View {
         }
         Button {
           Task {
-            _ = await model.startWorkout(date: .now, title: L("emptyWorkoutTitle"), routine: nil)
+            _ = await model.startWorkout(date: .now, title: L("emptyWorkoutTitle"), routine: nil, restBetween: prefs.defaultRestBetween)
             dismiss()
           }
         } label: {

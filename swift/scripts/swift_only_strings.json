@@ -119,5 +119,8 @@
   "restDone": {"en": "Done", "es": "Listo"},
   "restMinutes": {"en": "Minutes", "es": "Minutos"},
   "restSeconds": {"en": "Seconds", "es": "Segundos"},
-  "restTitle": {"en": "Rest", "es": "Descanso"}
+  "restTitle": {"en": "Rest", "es": "Descanso"},
+  "settingsWorkoutsSection": {"en": "Workouts", "es": "Entrenamientos"},
+  "settingsDefaultRest": {"en": "Rest between sets", "es": "Descanso entre series"},
+  "settingsDefaultRestFooter": {"en": "New workouts start with this rest after each set. The rest after the last set of an exercise stays at 3:00.", "es": "Los nuevos entrenamientos empiezan con este descanso después de cada serie. El descanso después de la última serie de un ejercicio sigue en 3:00."}
 }
