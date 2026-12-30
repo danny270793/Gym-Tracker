@@ -331,8 +331,8 @@ final class AppModel {
     }
   }
 
-  func startWorkout(date: Date, title: String, routine: Routine?) async -> Workout? {
-    let built = BuildWorkout()(date: date, title: title, routine: routine, history: workouts)
+  func startWorkout(date: Date, title: String, routine: Routine?, restBetween: Int) async -> Workout? {
+    let built = BuildWorkout(between: restBetween)(date: date, title: title, routine: routine, history: workouts)
     guard await saveWorkout(built) else { return nil }
     return built
   }
